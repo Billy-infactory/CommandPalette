@@ -1,0 +1,43 @@
+name: Publish release assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+        default: v1.10.0
+        type: string
+      executable:
+        description: Executable file in dist/
+        required: true
+        default: CommandPalette-1.10.exe
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      RELEASE_EXE: ${{ inputs.executable }}
+    steps:
+      - name: Fetch and verify packaged executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_EXE" =~ ^CommandPalette-[0-9.]+\.exe$ ]]
+          mkdir -p release
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/dist/$RELEASE_EXE?ref=$GITHUB_SHA" > "release/$RELEASE_EXE"
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/dist/SHA256SUMS.txt?ref=$GITHUB_SHA" > release/SHA256SUMS.txt
+          (cd release && sha256sum --check SHA256SUMS.txt)
+      - name: Upload files to the existing GitHub release
+        shell: bash
+        run: |
+          gh release upload "$RELEASE_TAG" "release/$RELEASE_EXE" release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY"
