@@ -1,0 +1,17 @@
+# Build output and IDE files
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+*.pdb
+*.tmp
+*.log
+# Local settings and credentials
+settings.json
+.env
+.env.*
+# System files
+Thumbs.db
+Desktop.ini
+.DS_Store
