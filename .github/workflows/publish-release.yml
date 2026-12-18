@@ -25,19 +25,31 @@ jobs:
       RELEASE_TAG: ${{ inputs.tag }}
       RELEASE_EXE: ${{ inputs.executable }}
     steps:
-      - name: Fetch and verify packaged executable
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify packaged executable
         shell: bash
+        working-directory: dist
         run: |
           set -euo pipefail
-          [[ "$RELEASE_EXE" =~ ^CommandPalette-[0-9.]+\.exe$ ]]
-          mkdir -p release
-          gh api -H "Accept: application/vnd.github.raw+json" \
-            "repos/$GITHUB_REPOSITORY/contents/dist/$RELEASE_EXE?ref=$GITHUB_SHA" > "release/$RELEASE_EXE"
-          gh api -H "Accept: application/vnd.github.raw+json" \
-            "repos/$GITHUB_REPOSITORY/contents/dist/SHA256SUMS.txt?ref=$GITHUB_SHA" > release/SHA256SUMS.txt
-          (cd release && sha256sum --check SHA256SUMS.txt)
+          if [[ ! "$RELEASE_EXE" =~ ^CommandPalette-[0-9.]+\.exe$ ]]; then
+            echo "::error::Invalid executable name: $RELEASE_EXE"
+            exit 1
+          fi
+          if ! sha256sum --check SHA256SUMS.txt; then
+            echo "::error::Packaged binary failed checksum validation"
+            exit 1
+          fi
+          if [[ ! -f "$RELEASE_EXE" ]]; then
+            echo "::error::Release executable not found: $RELEASE_EXE"
+            exit 1
+          fi
       - name: Upload files to the existing GitHub release
         shell: bash
         run: |
-          gh release upload "$RELEASE_TAG" "release/$RELEASE_EXE" release/SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY"
+          if ! gh release upload "$RELEASE_TAG" "dist/$RELEASE_EXE" dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"; then
+            echo "::error::GitHub rejected release asset upload"
+            exit 1
+          fi
