@@ -18,9 +18,15 @@ namespace CommandPalette
         internal readonly string Name, Title;
         internal readonly long Started;
         public string Display { get { return Title + "  ·  " + Name + " · PID " + Id; } }
+        private static readonly int CurrentProcessId = ReadCurrentProcessId();
         private static readonly object SuspensionLock = new object();
         private static readonly System.Collections.Generic.Dictionary<string, RunningApplication> SuspendedByTool =
             new System.Collections.Generic.Dictionary<string, RunningApplication>();
+
+        private static int ReadCurrentProcessId()
+        {
+            using (var process = Process.GetCurrentProcess()) return process.Id;
+        }
 
         internal bool CanForce { get { return !Name.Equals("explorer", StringComparison.OrdinalIgnoreCase) &&
             !Name.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase); } }
@@ -81,6 +87,7 @@ namespace CommandPalette
                     if (created != Started || exited != 0) return "该应用已退出";
                     if (!TerminateProcess(handle, 1)) throw new Win32Exception();
                 }
+                lock (SuspensionLock) SuspendedByTool.Remove(StateKey);
                 return "已强制结束";
             }
 
@@ -94,7 +101,11 @@ namespace CommandPalette
                 {
                     if (process.HasExited || process.StartTime.ToFileTimeUtc() != Started) return "该应用已退出";
                     if (!process.CloseMainWindow())
+                    {
+                        process.Refresh();
+                        if (process.HasExited) return "该应用已退出";
                         throw new InvalidOperationException("未能关闭窗口。应用可能正在显示对话框或缺少操作权限。");
+                    }
                     return process.WaitForExit(2500) ? "已关闭" : "已发送关闭请求，请查看应用是否等待保存";
                 }
                 catch (InvalidOperationException)
@@ -132,10 +143,32 @@ namespace CommandPalette
         {
             var identities = new System.Collections.Generic.HashSet<string>(active.Select(application =>
                 application.Id + ":" + application.Started));
+            KeyValuePair<string, RunningApplication>[] candidates;
             lock (SuspensionLock)
             {
-                foreach (var identity in SuspendedByTool.Keys.Where(key => !identities.Contains(key)).ToArray())
-                    SuspendedByTool.Remove(identity);
+                candidates = SuspendedByTool.Where(entry => !identities.Contains(entry.Key)).ToArray();
+            }
+            foreach (var candidate in candidates)
+            {
+                if (!candidate.Value.IsStillRunning())
+                {
+                    lock (SuspensionLock) SuspendedByTool.Remove(candidate.Key);
+                }
+            }
+        }
+
+        private bool IsStillRunning()
+        {
+            using (var handle = OpenProcess(0x1000, false, Id))
+            {
+                if (handle.IsInvalid)
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    return error != 87 && error != 1168;
+                }
+                long created, exited, kernel, user;
+                if (!GetProcessTimes(handle, out created, out exited, out kernel, out user)) return true;
+                return created == Started && exited == 0;
             }
         }
 
@@ -152,7 +185,7 @@ namespace CommandPalette
 
         private string ChangeSuspendedState(bool suspend)
         {
-            if (!CanSuspend || Id == Process.GetCurrentProcess().Id)
+            if (!CanSuspend || Id == CurrentProcessId)
                 throw new InvalidOperationException("此进程不允许挂起或恢复。");
 
             using (var handle = OpenProcess(0x1800, false, Id))

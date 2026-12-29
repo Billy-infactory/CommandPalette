@@ -55,7 +55,10 @@ namespace CommandPalette
                     var config = new JavaScriptSerializer().Deserialize<Preferences>(File.ReadAllText(ConfigPath));
                     if (config != null)
                     {
-                        config.Folders = config.Folders ?? new string[0];
+                        config.Folders = (config.Folders ?? new string[0])
+                            .Where(folder => !string.IsNullOrWhiteSpace(folder))
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .ToArray();
                         return config;
                     }
                 }
@@ -70,12 +73,22 @@ namespace CommandPalette
         internal void Save()
         {
             Directory.CreateDirectory(DataDirectory);
-            string temporaryPath = ConfigPath + ".tmp";
-            File.WriteAllText(temporaryPath, new JavaScriptSerializer().Serialize(this), new UTF8Encoding(false));
-            if (File.Exists(ConfigPath))
-                File.Replace(temporaryPath, ConfigPath, null);
-            else
-                File.Move(temporaryPath, ConfigPath);
+            string temporaryPath = ConfigPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporaryPath, new JavaScriptSerializer().Serialize(this), new UTF8Encoding(false));
+                if (File.Exists(ConfigPath))
+                    File.Replace(temporaryPath, ConfigPath, null);
+                else
+                    File.Move(temporaryPath, ConfigPath);
+            }
+            catch
+            {
+                try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                throw;
+            }
         }
 
         private static string KnownDownloads()
@@ -306,6 +319,8 @@ namespace CommandPalette
                 try { stack.Push(new DirectoryInfo(root)); }
                 catch (ArgumentException) { output.Skipped++; }
                 catch (NotSupportedException) { output.Skipped++; }
+                catch (IOException) { output.Skipped++; }
+                catch (System.Security.SecurityException) { output.Skipped++; }
             }
 
             while (stack.Count > 0)
@@ -559,7 +574,10 @@ namespace CommandPalette
             if (fallback != null) json = await ReadWithNode(fallback, url, token).ConfigureAwait(false);
 
             token.ThrowIfCancellationRequested();
-            var result = new JavaScriptSerializer().Deserialize<TranslationResponse>(json);
+            TranslationResponse result;
+            try { result = new JavaScriptSerializer().Deserialize<TranslationResponse>(json); }
+            catch (ArgumentException ex) { throw new HttpRequestException("翻译服务返回了无法解析的响应。", ex); }
+            catch (InvalidOperationException ex) { throw new HttpRequestException("翻译服务返回了无法解析的响应。", ex); }
             if (result != null && result.responseStatus == 429)
                 throw new InvalidOperationException("翻译额度已用完，请稍后再试。");
             if (result == null || result.responseStatus != 200 || result.responseData == null ||
