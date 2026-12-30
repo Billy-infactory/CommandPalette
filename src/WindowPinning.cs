@@ -95,15 +95,17 @@ namespace CommandPalette
                 return null;
             }
 
+            if (pinned.ContainsKey(target)) Forget(target);
             if (!SetProp(target, WindowMarker, Mark)) return "无法置顶此窗口，可能需要与目标程序相同的权限。";
             if (!SetTopmost(target, true))
             {
                 Forget(target);
                 return "无法置顶此窗口。";
             }
+            PinBorder border = null;
             try
             {
-                var border = new PinBorder(target);
+                border = new PinBorder(target);
                 pinned.Add(target, border);
                 borderTimer.Start();
                 if (accent == null) accent = new WindowsAccent();
@@ -112,6 +114,7 @@ namespace CommandPalette
             catch (Exception ex)
             {
                 Trace.WriteLine(ex);
+                if (border != null && !pinned.ContainsKey(target)) border.Dispose();
                 SetTopmost(target, false);
                 Forget(target);
                 return "无法显示置顶边框。";

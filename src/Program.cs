@@ -86,6 +86,7 @@ namespace CommandPalette
         private Shortcut preferred;
         private string preferredError;
         private readonly DispatcherTimer shortcutTimer;
+        private bool disposed;
         internal event Action ShortcutChanged;
         internal Func<Shortcut, bool> RecordActiveShortcut;
 
@@ -328,12 +329,16 @@ namespace CommandPalette
             return IntPtr.Zero;
         }
 
-        internal void ShowPalette() { palette.Open(); }
+        internal void ShowPalette()
+        {
+            if (!disposed) palette.Open();
+        }
 
         internal void ShowSettings() { OpenSettings(null); }
 
         private void OpenSettings(int? section)
         {
+            if (disposed) return;
             palette.Hide();
             if (settings == null)
             {
@@ -416,6 +421,8 @@ namespace CommandPalette
 
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
             refreshTimer.Stop();
             shortcutTimer.Stop();
             windowPinning.Dispose();
@@ -479,7 +486,10 @@ namespace CommandPalette
                         using (var host = new DesktopHost(application, showSettings))
                         {
                             var listener = ThreadPool.RegisterWaitForSingleObject(signal, (s, expired) =>
-                                application.Dispatcher.BeginInvoke(new Action(host.ShowSettings)), null, Timeout.Infinite, false);
+                            {
+                                if (!application.Dispatcher.HasShutdownStarted)
+                                    application.Dispatcher.BeginInvoke(new Action(host.ShowSettings));
+                            }, null, Timeout.Infinite, false);
                             try { application.Run(); }
                             finally { listener.Unregister(null); }
                         }

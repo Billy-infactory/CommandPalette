@@ -176,7 +176,7 @@ namespace CommandPalette
         private readonly TextBlock placeholder, caption, feedback, accept;
         private readonly ListBox results;
         private CancellationTokenSource pendingSearch, pendingTranslation;
-        private bool clearing, replacingRows, choseResult;
+        private bool clearing, replacingRows, choseResult, showingTranslation;
         private static readonly string[] Modes = { ".", "?", "=", ">", "tr" };
 
         internal PaletteWindow(DesktopHost host)
@@ -296,7 +296,11 @@ namespace CommandPalette
             PreviewKeyDown += OnKeys;
             Deactivated += (s, e) => { if (IsVisible) Hide(); };
             IsVisibleChanged += (s, e) => { if (!IsVisible) CancelWork(); };
-            host.Catalog.Updated += () => { if (IsVisible && IsSearchMode(input.Text.Trim())) UpdateQuery(true); };
+            host.Catalog.Updated += () =>
+            {
+                if (IsVisible && pendingTranslation == null && !showingTranslation && IsSearchMode(input.Text.Trim()))
+                    UpdateQuery(true);
+            };
             UpdateQuery();
         }
 
@@ -353,6 +357,7 @@ namespace CommandPalette
         private void UpdateQuery(bool preserveSelection = false)
         {
             if (!preserveSelection) choseResult = false;
+            showingTranslation = false;
             CancelWork();
             string query = input.Text.Trim();
             string mode = Mode(query);
@@ -585,6 +590,7 @@ namespace CommandPalette
         private async void Translate(string value, string[] pair, string label)
         {
             if (pendingTranslation != null) return;
+            showingTranslation = true;
             var operation = new CancellationTokenSource();
             pendingTranslation = operation;
             SetRows("翻译", new Row("tr", "正在翻译…", label, ""));

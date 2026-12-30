@@ -20,7 +20,7 @@ namespace CommandPalette
         private readonly TextBlock status;
         private readonly DispatcherTimer refresh;
         private RunningApplication[] running = new RunningApplication[0];
-        private bool refreshing, detached;
+        private bool refreshing, detached, managingProcess;
 
         internal const string FeatureName = "定时任务管理器";
 
@@ -243,10 +243,11 @@ namespace CommandPalette
         private void SetAppButtons()
         {
             var selected = apps.SelectedItem as RunningApplication;
-            closeNow.IsEnabled = closeLater.IsEnabled = selected != null;
-            suspend.IsEnabled = selected != null && selected.CanSuspend && !selected.SuspendedByManager;
-            resume.IsEnabled = selected != null && selected.CanSuspend && selected.SuspendedByManager;
-            force.IsEnabled = selected != null && selected.CanForce;
+            bool enabled = !managingProcess && selected != null;
+            closeNow.IsEnabled = closeLater.IsEnabled = enabled;
+            suspend.IsEnabled = enabled && selected.CanSuspend && !selected.SuspendedByManager;
+            resume.IsEnabled = enabled && selected.CanSuspend && selected.SuspendedByManager;
+            force.IsEnabled = enabled && selected.CanForce;
             if (!force.IsEnabled) force.IsChecked = false;
         }
 
@@ -267,17 +268,22 @@ namespace CommandPalette
         private async void ManageSelectedProcess(bool pause)
         {
             var selected = apps.SelectedItem as RunningApplication;
-            if (selected == null || !selected.CanSuspend) return;
+            if (selected == null || !selected.CanSuspend || managingProcess) return;
 
-            suspend.IsEnabled = resume.IsEnabled = closeNow.IsEnabled = closeLater.IsEnabled = false;
+            managingProcess = true;
+            SetAppButtons();
             Message((pause ? "正在挂起 · " : "正在恢复 · ") + selected.Title, false);
             try
             {
                 string result = await Task.Run(() => pause ? selected.Suspend() : selected.Resume());
-                Message(result + " · " + selected.Title, false);
+                if (!detached) Message(result + " · " + selected.Title, false);
             }
-            catch (Exception ex) { Message("操作失败 · " + ex.Message, true); }
-            finally { SetAppButtons(); }
+            catch (Exception ex) { if (!detached) Message("操作失败 · " + ex.Message, true); }
+            finally
+            {
+                managingProcess = false;
+                if (!detached) SetAppButtons();
+            }
         }
 
         private void CloseApplication(bool later)

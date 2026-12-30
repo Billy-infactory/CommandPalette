@@ -338,6 +338,7 @@ namespace CommandPalette
             closing = false;
             previewQueued = false;
             dismissQueued = false;
+            triggerControlKey = 0;
             gesture.Reset();
         }
 
